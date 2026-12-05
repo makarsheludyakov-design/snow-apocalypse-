@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SNOW APOCALYPSE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#09152a;color:#f4f8ff;font-family:system-ui,Arial;display:flex;justify-content:center}
+#wrap{width:min(100%,1000px);padding:14px}h1{margin:4px 0;color:#a8e8ff;letter-spacing:2px;text-shadow:3px 3px #17436a}
+#hud{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0;font-weight:700} .pill{background:#152b49;border:1px solid #3e668e;border-radius:8px;padding:6px 10px}
+canvas{display:block;width:100%;height:auto;border:3px solid #8adfff;border-radius:10px;background:#9bdcf5;image-rendering:pixelated;box-shadow:0 12px 40px #0008}
+#bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+button,select{background:#1b3d60;color:white;border:1px solid #6db8e4;border-radius:8px;padding:9px 12px;font-weight:700}
+button:hover{background:#2c6089;cursor:pointer}.hint{color:#c3d9ed;font-size:13px;line-height:1.5;margin-top:8px}
+#touch{display:none;justify-content:space-between;margin-top:10px;gap:8px}#touch button{font-size:20px;min-width:60px;touch-action:none}
+@media(max-width:650px){#touch{display:flex}#wrap{padding:8px}}
+</style></head>
+<body><div id="wrap">
+<h1>❄ SNOW APOCALYPSE</h1>
+<div id="hud"><span class="pill" id="level">Уровень 1/6</span><span class="pill" id="hp">❤️ 5</span><span class="pill" id="ammo">❄ 0</span><span class="pill" id="weapon">Оружие: Снежколеп</span><span class="pill" id="score">⭐ 0</span></div>
+<canvas id="game" width="960" height="540"></canvas>
+<div id="bar">
+<button id="restart">↻ Заново</button><button id="next">Следующий уровень ➜</button>
+<label>Персонаж <select id="skin"><option value="0">Классический</option><option value="1">Эльф</option><option value="2">Снеговик</option><option value="3">Санта</option><option value="4">Кибер-снег</option></select></label>
+<label>Оружие <select id="gun"><option value="0">Снежколеп</option><option value="1">Deagle</option><option value="2">AKR</option><option value="3">Миниган</option></select></label>
+<label>Скин оружия <select id="gunskin"><option>Лёд</option><option>Конфета</option><option>Золото</option><option>Неон</option><option>Мята</option></select></label>
+</div>
+<div id="touch"><button data-k="ArrowLeft">◀</button><button data-k="Space">⬆</button><button data-k="ArrowRight">▶</button><button data-k="KeyJ">❄</button></div>
+<div class="hint">Управление: ← → или A/D — движение · Space/W/↑ — прыжок · J или клик мышью — бросить снежок · 1–4 — сменить оружие. Собирай подарки, побеждай монстров и доберись до злого Деда Мороза!</div>
+</div>
+<script>
+(()=>{
+const c=document.getElementById('game'),ctx=c.getContext('2d');
+const $=id=>document.getElementById(id);
+const levels=[
+{name:'Заснеженная деревня',bg:'#a8e5f7',ground:'#f5fbff',enemy:'Снежный шалун',boss:'Маленький снеговик'},
+{name:'Ледяной лес',bg:'#75b9d5',ground:'#e8f8ff',enemy:'Ледяной гоблин',boss:'Большой снеговик'},
+{name:'Замёрзшие горы',bg:'#7b9fca',ground:'#e7f2ff',enemy:'Крампус',boss:'Крампус'},
+{name:'Фабрика подарков',bg:'#c68c9e',ground:'#fff0df',enemy:'Заводной эльф',boss:'Сатана'},
+{name:'Ледяной замок',bg:'#637eb0',ground:'#e4eeff',enemy:'Тёмный страж',boss:'Ледяной демон'},
+{name:'Адский Новый год',bg:'#593d65',ground:'#d8c6e8',enemy:'Чёртик',boss:'Злой Дед Мороз'}
+];
+const guns=[{name:'Снежколеп',rate:550,speed:7,damage:1,count:1},{name:'Deagle',rate:420,speed:10,damage:2,count:1},{name:'AKR',rate:170,speed:9,damage:1,count:1},{name:'Миниган',rate:75,speed:8,damage:1,count:1}];
+let level=0,score=0,hp=5,player,platforms,enemies,shots,enemyShots,gifts,keys={},last=0,fire=0,won=false,lost=false,cam=0;
+const groundY=480;
+function reset(){
+ player={x:45,y:groundY-42,w:28,h:42,vx:0,vy:0,face:1,on:false,inv:0};
+ platforms=[{x:0,y:groundY,w:1800,h:60}];
+ for(let i=0;i<8;i++){let x=180+i*205;platforms.push({x,y:385-(i%3)*55,w:100+(i%2)*30,h:16});}
+ enemies=[];shots=[];enemyShots=[];gifts=[];
+ for(let i=0;i<7;i++)enemies.push({x:260+i*220,y:groundY-34,w:30,h:34,hp:i===6?5:2,boss:i===6,dir:i%2?1:-1,cd:0});
+ for(let i=0;i<7;i++)gifts.push({x:150+i*235,y:groundY-75-(i%2)*60,taken:false});
+ won=false;lost=false;cam=0;updateHud();
+}
+function updateHud(){$('level').textContent=`Уровень ${level+1}/6 · ${levels[level].name}`;$('hp').textContent='❤️ '+hp;$('ammo').textContent='❄ '+score;$('weapon').textContent='Оружие: '+guns[+$('gun').value].name;$('score').textContent='⭐ '+score;}
+function jump(){if(player.on&&!won&&!lost){player.vy=-12;player.on=false;}}
+function shoot(){if(won||lost||Date.now()-fire<guns[+$('gun').value].rate)return;fire=Date.now();let g=guns[+$('gun').value];for(let i=0;i<g.count;i++)shots.push({x:player.x+player.w/2,y:player.y+17+i*3,vx:player.face*g.speed,vy:(i-(g.count-1)/2)*.6,d:g.damage});}
+function keydown(e){keys[e.code]=true;if(['Space','ArrowUp','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(['Space','ArrowUp','KeyW'].includes(e.code))jump();if(e.code==='KeyJ')shoot();if(e.code.startsWith('Digit')){$('gun').value=Math.min(3,Math.max(0,+e.code.slice(5)-1));updateHud();}}
+function keyup(e){keys[e.code]=false}
+window.addEventListener('keydown',keydown);window.addEventListener('keyup',keyup);
+c.addEventListener('mousedown',shoot);c.addEventListener('touchstart',e=>{if(e.touches.length){shoot()}},{passive:true});
+document.querySelectorAll('#touch button').forEach(b=>{let k=b.dataset.k;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;if(k==='Space')jump();if(k==='KeyJ')shoot()});['pointerup','pointerleave','pointercancel'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false));});
+$('gun').onchange=updateHud;$('skin').onchange=()=>{};$('restart').onclick=()=>{hp=5;score=0;level=0;reset()};$('next').onclick=()=>{if(level<5){level++;reset()}};
+function rect(x,y,w,h,col){ctx.fillStyle=col;ctx.fillRect(Math.round(x),Math.round(y),w,h)}
+function draw(){
+ let L=levels[level];ctx.fillStyle=L.bg;ctx.fillRect(0,0,960,540);
+ // moon, stars, snow hills
+ rect(760-cam*.15,55,48,48,'#fff6c9');
+ for(let i=0;i<24;i++){let x=(i*83-cam*.25)%1000;if(x<0)x+=1000;rect(x,(i*47)%260,3,3,'#ffffffaa')}
+ for(let i=0;i<8;i++){let x=(i*180-cam*.4)%1100;if(x<0)x+=1100;rect(x,360+(i%3)*18,140,110,'#d7f2fb')}
+ ctx.save();ctx.translate(-cam,0);
+ // decorative trees
+ for(let x=50;x<1800;x+=180){rect(x+20,groundY-72,12,72,'#78513d');for(let j=0;j<3;j++){ctx.fillStyle=j%2?'#167b67':'#219477';ctx.beginPath();ctx.moveTo(x-8+j*4,groundY-50-j*22);ctx.lineTo(x+26,groundY-112-j*22);ctx.lineTo(x+60-j*4,groundY-50-j*22);ctx.fill();}rect(x+22,groundY-42,5,5,'#ffdb68');}
+ platforms.forEach(p=>{rect(p.x,p.y,p.w,p.h,L.ground);rect(p.x,p.y,p.w,5,'#8bd8ef');});
+ gifts.forEach(g=>{if(!g.taken){rect(g.x,g.y,20,20,'#e94d58');rect(g.x+8,g.y,4,20,'#ffe27b');rect(g.x, g.y+8,20,4,'#ffe27b');}});
+ enemies.forEach(e=>{if(e.hp<=0)return;let col=e.boss?(level===5?'#b52e42':level===2?'#5c2835':'#e9f8ff'):'#6b7896';rect(e.x,e.y,e.w,e.h,col);rect(e.x+5,e.y+10,5,5,'#ff3e56');rect(e.x+19,e.y+10,5,5,'#ff3e56');rect(e.x+8,e.y+24,14,4,'#27324a');if(e.boss){rect(e.x+3,e.y-8,6,12,'#55253b');rect(e.x+22,e.y-8,6,12,'#55253b');}}
+ );
+ enemyShots.forEach(s=>rect(s.x,s.y,9,9,'#a4f5ff'));
+ shots.forEach(s=>{rect(s.x,s.y,10,7,$('gunskin').selectedIndex===0?'#fff':$('gunskin').selectedIndex===1?'#ff8bba':$('gunskin').selectedIndex===2?'#ffd84a':$('gunskin').selectedIndex===3?'#5efff1':'#7cf5c5');});
+ // player
+ let skin=+$('skin').value,colors=['#2d6eaa','#43a96a','#f7f7f7','#c83242','#45e0e0'];rect(player.x,player.y,player.w,player.h,colors[skin]);rect(player.x+4,player.y+8,20,12,'#ffd9b2');rect(player.x+(player.face>0?17:5),player.y+12,4,4,'#15253d');rect(player.x-2,player.y-5,32,8,skin===3?'#c83242':'#f3f8ff');rect(player.x+5,player.y-10,18,6,'#e7f3ff');
+ ctx.restore();
+ if(won||lost){ctx.fillStyle='#061326cc';ctx.fillRect(0,0,960,540);ctx.textAlign='center';ctx.fillStyle='#fff';ctx.font='bold 42px system-ui';ctx.fillText(won?'УРОВЕНЬ ПРОЙДЕН!':'ТЫ ПРОИГРАЛ',480,235);ctx.font='22px system-ui';ctx.fillText(won?'Нажми «Следующий уровень»':'Нажми «Заново», чтобы попробовать ещё раз',480,280);}
+}
+function update(dt){
+ if(won||lost)return;
+ let left=keys.ArrowLeft||keys.KeyA,right=keys.ArrowRight||keys.KeyD;
+ player.vx=(right?3.5:0)-(left?3.5:0);if(player.vx)player.face=Math.sign(player.vx);
+ player.x=Math.max(0,Math.min(1740,player.x+player.vx));player.vy+=.55;player.y+=player.vy;player.on=false;
+ platforms.forEach(p=>{if(player.x+player.w>p.x&&player.x<p.x+p.w&&player.y+player.h>=p.y&&player.y+player.h<=p.y+20&&player.vy>=0){player.y=p.y-player.h;player.vy=0;player.on=true;}});
+ if(player.y>560){hp--;player.x=40;player.y=groundY-50;player.vy=0;if(hp<=0)lost=true;}
+ player.inv=Math.max(0,player.inv-dt);
+ shots.forEach(s=>{s.x+=s.vx;s.y+=s.vy;enemies.forEach(e=>{if(e.hp>0&&s.x<e.x+e.w&&s.x+10>e.x&&s.y<e.y+e.h&&s.y+7>e.y){e.hp-=s.d;s.x=-999;if(e.hp<=0)score+=e.boss?100:20;}})});shots=shots.filter(s=>s.x>-cam+0&&s.x<1900);
+ enemies.forEach(e=>{if(e.hp<=0)return;e.x+=e.dir*(e.boss?1.05:.7);if(e.x<150||e.x>1700)e.dir*=-1;e.cd-=dt;if(e.cd<0){enemyShots.push({x:e.x,y:e.y+15,vx:player.x<e.x?-2:2});e.cd=e.boss?1100:1900;}if(player.inv<=0&&player.x<e.x+e.w&&player.x+player.w>e.x&&player.y<e.y+e.h&&player.y+player.h>e.y){hp--;player.inv=1100;player.vy=-7;if(hp<=0)lost=true;}}});
+ enemyShots.forEach(s=>{s.x+=s.vx;if(player.inv<=0&&s.x<player.x+player.w&&s.x+9>player.x&&s.y<player.y+player.h&&s.y+9>player.y){hp--;player.inv=1100;s.x=-999;if(hp<=0)lost=true;}});enemyShots=enemyShots.filter(s=>s.x>-20&&s.x<1850);
+ gifts.forEach(g=>{if(!g.taken&&player.x<g.x+20&&player.x+player.w>g.x&&player.y<g.y+20&&player.y+player.h>g.y){g.taken=true;score+=10;}});
+ cam=Math.max(0,Math.min(840,player.x-300));if(enemies.every(e=>e.hp<=0)){won=true;}
+ updateHud();
+}
+function loop(t){let dt=Math.min(40,t-last||16);last=t;update(dt);draw();requestAnimationFrame(loop)}
+reset();requestAnimationFrame(loop);
+})();
+</script></body></html>
