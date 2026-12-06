@@ -1,5 +1,5 @@
 {
   "appId": "com.snowapocalypse.game",
   "appName": "SNOW APOCALYPSE",
-  "webDir": "./" 
+  "webDir": "www" 
 }
